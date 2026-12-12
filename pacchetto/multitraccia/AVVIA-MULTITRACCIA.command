@@ -82,16 +82,17 @@ if [ -z "$PROMPT" ] && [ -t 0 ]; then
 fi
 [ -z "$PROMPT" ] && PROMPT=$(grep -v '^#' "$DIR/esempi-prompt.txt" | grep -m1 .)
 VARIANTI="${HUMANS_VARIANTI:-2}"
-TOKENS="${HUMANS_TOKENS:-2046}"
-log ""; log "Descrizione: $PROMPT"; log "Varianti: $VARIANTI"
+SECONDI="${HUMANS_SECONDI:-60}"
+log ""; log "Descrizione: $PROMPT"; log "Varianti: $VARIANTI  Durata: $SECONDI secondi"
 
 # 5. Generazione
 OUT="$DIR/risultati/$(date '+%Y-%m-%d_%H%M%S')"
 mkdir -p "$OUT"
 echo "$PROMPT" > "$OUT/descrizione.txt"
 s=$(date +%s)
-if ! "$DIR/bin/humans-midi" --model "$DIR/models/$MOD" --prompt "$PROMPT" --out "$OUT" \
-      --sf2 "$DIR/soundfont/GeneralUser-GS.sf2" --n "$VARIANTI" --max-tokens "$TOKENS" 2>&1 | tee "$OUT/generazione.log"; then
+"$DIR/bin/humans-midi" --model "$DIR/models/$MOD" --prompt "$PROMPT" --out "$OUT" \
+  --sf2 "$DIR/soundfont/GeneralUser-GS.sf2" --n "$VARIANTI" --seconds "$SECONDI" 2>&1 | tee "$OUT/generazione.log"
+if [ "${PIPESTATUS[0]}" != 0 ]; then
   log "PROBLEMA nella generazione. Ultime righe:"; tail -n 15 "$OUT/generazione.log" | tee -a "$R"; fine 1
 fi
 log "Tempo totale: $(( $(date +%s)-s )) secondi"

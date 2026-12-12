@@ -14,6 +14,7 @@ L'obiettivo finale è un plugin VST3/AU che faccia in piccolo quello che fanno A
 La cartella `multitraccia/` contiene `humans-midi`, che genera un brano da una descrizione in inglese con [MIDI-LLM](https://github.com/slSeanWU/MIDI-LLM) (Llama 3.2 1B addestrato a scrivere MIDI multitraccia) e lo consegna già diviso: un MIDI per strumento, un MIDI per gruppo, la linea melodica per la voce e gli stem WAV di ascolto. Le tracce nascono separate, quindi non hanno i rientri tipici della separazione di un mix.
 
 - Il modello gira con llama.cpp sul processore, nel formato GGUF di [mradermacher](https://huggingface.co/mradermacher/MIDI-LLM_Llama-3.2-1B-GGUF): Q8_0 sul MacBook Pro, Q4_K_M sui Mac con pochi core.
+- I brani più lunghi di una finestra del modello (circa 680 note) si generano a finestre che scorrono, con i tempi del contesto riportati a zero.
 - La generazione è vincolata: a ogni passo il programma ammette solo token di tempo, durata o nota nell'ordine giusto, con il tempo che non torna indietro. Così ogni uscita è un MIDI valido.
 - La conversione dei token segue `anticipation.convert.events_to_midi`; il test in `test/` e un confronto con lo script Python originale danno le stesse note.
 - `melodia-voce.mid` si canta con OpenUtau + DiffSinger, l'altra metà di Humans.

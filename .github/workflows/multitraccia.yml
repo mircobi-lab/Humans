@@ -95,7 +95,7 @@ jobs:
           chmod +x "$P"/*.command "$P"/bin/*
           cd dist && tar -czf ../Humans-Multitraccia-mac-intel.tar.gz Humans-Multitraccia-mac-intel
 
-      - name: Prova lo script dell'utente sul runner (modello leggero, brano corto)
+      - name: Prova lo script dell'utente sul runner (modello leggero, brano di 20 secondi)
         continue-on-error: true
         shell: bash
         run: |
@@ -104,7 +104,7 @@ jobs:
           U=/tmp/utente/Humans-Multitraccia-mac-intel
           # il runner ha 4 core: lo script sceglie da solo il modello Q4_K_M
           xattr -w com.apple.quarantine "0081;00000000;Safari;" "$U/bin/humans-midi" || true
-          HUMANS_VARIANTI=1 HUMANS_TOKENS=900 "$U/AVVIA-MULTITRACCIA.command" < /dev/null || true
+          HUMANS_VARIANTI=1 HUMANS_SECONDI=20 "$U/AVVIA-MULTITRACCIA.command" < /dev/null || true
           mkdir -p ci-out
           cp "$U/risultati/rapporto.txt" ci-out/ 2>/dev/null || true
           v=$(ls -d "$U"/risultati/*/variante-1 2>/dev/null | head -1)

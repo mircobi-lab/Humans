@@ -37,40 +37,61 @@ static void phase_score(const std::vector<std::pair<int, double>>& onsets, doubl
 
 Grid estimate_grid(const std::vector<Note>& notes, double min_bpm, double max_bpm) {
     Grid g;
-    std::map<int, double> w;
-    for (auto& n : notes) w[n.start] += (n.instr == amt::DRUMS ? 1.5 : 1.0);
+    // peso degli attacchi: la cassa e il basso dicono dov'e' il battito
+    std::map<int, double> w, beat_w;
+    for (auto& n : notes) {
+        w[n.start] += 1.0;
+        double bw = 1.0;
+        if (n.instr == amt::DRUMS && (n.pitch == 35 || n.pitch == 36)) bw = 4.0;
+        else if (gm::group_of(n.instr) == gm::BASSO) bw = 2.0;
+        beat_w[n.start] += bw;
+    }
     std::vector<std::pair<int, double>> onsets(w.begin(), w.end());
     if (onsets.size() < 8) return g;
 
-    // Le note sulle suddivisioni fanno salire anche il punteggio dei tempi doppi:
-    // una leggera preferenza per la zona 90-140 evita di scegliere sempre il piu' veloce.
+    // 1. tempo: quanto gli attacchi cadono sulla griglia dei sedicesimi.
+    // Con molti sedicesimi la fase del solo battito si annulla, quella dei sedicesimi no.
+    // I tempi doppi hanno lo stesso punteggio: una leggera preferenza per 90-140 li evita.
     auto prior = [](double bpm) {
         double x = std::log2(bpm / 115.0) / 0.8;
         return std::exp(-0.5 * x * x);
     };
-    double best = -1, best_bpm = 120, R, ph;
+    auto score16 = [&](double bpm, double* ph16) {
+        double R;
+        phase_score(onsets, bpm * 4, &R, ph16);
+        return R * (0.85 + 0.15 * prior(bpm));
+    };
+    double best = -1, best_bpm = 120, ph16;
     for (double b = min_bpm; b <= max_bpm; b += 0.25) {
-        phase_score(onsets, b, &R, &ph);
-        double s = R * (0.85 + 0.15 * prior(b));
+        double s = score16(b, &ph16);
         if (s > best) { best = s; best_bpm = b; }
     }
     for (double b = best_bpm - 0.3; max_bpm > min_bpm && b <= best_bpm + 0.3; b += 0.01) {
-        phase_score(onsets, b, &R, &ph);
-        double s = R * (0.85 + 0.15 * prior(b));
+        double s = score16(b, &ph16);
         if (s > best) { best = s; best_bpm = b; }
     }
     best_bpm = std::round(best_bpm * 100) / 100;
-    phase_score(onsets, best_bpm, &R, &ph);
-    const double p = 6000.0 / best_bpm;
+    score16(best_bpm, &ph16);
+    const double p = 6000.0 / best_bpm, q = p / 4;
+
+    // 2. battito: quale dei quattro sedicesimi porta piu' casse e bassi
+    double best_k = -1, phase = ph16;
+    for (int k = 0; k < 4; k++) {
+        double ph = std::fmod(ph16 + k * q, p), sum = 0;
+        for (auto& [t, bw] : beat_w) {
+            double x = std::fmod(t - ph + 100 * p, p);
+            if (std::min(x, p - x) <= 3.0) sum += bw;
+        }
+        if (sum > best_k) { best_k = sum; phase = ph; }
+    }
     g.bpm = best_bpm;
-    g.shift = std::fmod(p - ph, p) / 100.0;
+    g.shift = std::fmod(p - phase, p) / 100.0;
+
     // aderenza: quota di attacchi entro 30 ms dalla griglia dei sedicesimi
-    const double q = p / 4;
     double in = 0, tot = 0;
     for (auto& o : onsets) {
         double x = std::fmod(o.first + g.shift * 100.0, q);
-        double d = std::min(x, q - x);
-        if (d <= 3.0) in += o.second;
+        if (std::min(x, q - x) <= 3.0) in += o.second;
         tot += o.second;
     }
     g.score = tot > 0 ? in / tot : 0;

@@ -34,13 +34,16 @@ OpenUtau-Humans-mac-intel.dmg): File > Importa tracce, poi scegli un cantante
 DiffSinger e scrivi il testo sulle note.
 
 LIMITI DA SAPERE
-- Brani brevi: con le impostazioni di partenza circa 30-60 secondi, al massimo 100.
+- Durata: 60 secondi di partenza (HUMANS_SECONDI per cambiarla). Il modello vede
+  circa 680 note alla volta e va avanti a finestre: lo stile resta quello della
+  descrizione, ma non ricorda la struttura del brano oltre qualche secondo.
+  Strofa e ritornello si costruiscono in Ableton con le parti migliori.
 - Descrizioni in inglese. Nominare strumenti, tonalita', tempo e accordi aiuta.
 - Gira sul processore: sul MacBook Pro i9 qualche minuto per variante (da misurare).
 
 DA TERMINALE
   bin/humans-midi --help
-Variabili per lo script: HUMANS_PROMPT, HUMANS_VARIANTI (2), HUMANS_TOKENS (2046).
+Variabili per lo script: HUMANS_PROMPT, HUMANS_VARIANTI (2), HUMANS_SECONDI (60).
 
 LICENZE
 - humans-midi: codice MBStudio91, usa llama.cpp (MIT) e TinySoundFont (MIT).

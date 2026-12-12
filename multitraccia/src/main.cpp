@@ -3,7 +3,7 @@
 //
 // Uso:
 //   humans-midi --model MIDI-LLM.gguf --prompt "testo in inglese" --out cartella
-//               [--sf2 GeneralUser-GS.sf2] [--n 2] [--max-tokens 2046] [--seed 42]
+//               [--sf2 GeneralUser-GS.sf2] [--n 2] [--seconds 60] [--seed 42]
 //               [--temp 1.0] [--top-p 0.98] [--bpm auto|N] [--threads N]
 //   humans-midi --tokens-in tokens.txt --out cartella [--sf2 ...]   (solo conversione)
 
@@ -35,7 +35,8 @@ namespace fs = std::filesystem;
 struct Args {
     std::string model, prompt, out = "risultati-multitraccia", sf2, tokens_in;
     std::string system = "You are a world-class composer. Please compose some music according to the following description: ";
-    int n = 1, max_tokens = 2046, threads = 0;
+    int n = 1, max_tokens = 30000, threads = 0;
+    double seconds = 60;
     unsigned seed = 0;
     bool seed_set = false;
     float temp = 1.0f, top_p = 0.98f;
@@ -51,7 +52,8 @@ static void usage() {
         "  --out CARTELLA         dove scrivere i risultati\n"
         "  --sf2 FILE.sf2         SoundFont per gli stem WAV di ascolto (facoltativo)\n"
         "  --n N                  quante varianti generare (1)\n"
-        "  --max-tokens N         lunghezza massima, 3 token per nota (2046)\n"
+        "  --seconds S            durata del brano in secondi (60)\n"
+        "  --max-tokens N         tetto di sicurezza ai token, 3 per nota (30000)\n"
         "  --seed N  --temp T  --top-p P  --threads N\n"
         "  --bpm N                tempo fisso; senza, viene stimato dalle note\n"
         "  --tokens-in FILE       converte token gia' generati, senza modello");
@@ -74,7 +76,8 @@ static bool parse(int argc, char** argv, Args& a) {
         else if (k == "--out") a.out = val();
         else if (k == "--sf2") a.sf2 = val();
         else if (k == "--n") a.n = std::max(1, std::atoi(val().c_str()));
-        else if (k == "--max-tokens") a.max_tokens = std::clamp(std::atoi(val().c_str()), 30, 8190);
+        else if (k == "--max-tokens") a.max_tokens = std::max(30, std::atoi(val().c_str()));
+        else if (k == "--seconds") a.seconds = std::clamp(std::stod(val()), 2.0, 600.0);
         else if (k == "--seed") { a.seed = (unsigned)std::stoul(val()); a.seed_set = true; }
         else if (k == "--temp") a.temp = std::stof(val());
         else if (k == "--top-p") a.top_p = std::stof(val());
@@ -99,15 +102,16 @@ static std::string safe(std::string s) {
     return s;
 }
 
-static int export_all(const std::vector<int>& tokens, const fs::path& dir, const Args& a,
+static int export_all(const std::vector<amt::Note>& notes, const fs::path& dir, const Args& a,
                       const std::string& extra_info) {
     fs::create_directories(dir / "gruppi");
     fs::create_directories(dir / "strumenti");
     {
-        std::ofstream t(dir / "tokens.txt");
-        for (int x : tokens) t << x << "\n";
+        // eventi generati in chiaro: tempo e durata in centesimi di secondo
+        std::ofstream t(dir / "eventi.txt");
+        t << "# inizio durata strumento altezza\n";
+        for (auto& n : notes) t << n.start << " " << n.dur << " " << n.instr << " " << n.pitch << "\n";
     }
-    auto notes = amt::decode(tokens);
     if (notes.empty()) { std::fprintf(stderr, "nessuna nota valida nei token\n"); return 1; }
 
     exportmt::Grid g;
@@ -233,6 +237,12 @@ static void batch_set(llama_batch_ext* b, const llama_token* t, int n, llama_pos
     llama_batch_ext_set_output_logits(b, n - 1, true);
 }
 
+// Il modello e' addestrato su finestre di circa 2048 token. Per brani piu' lunghi
+// si va avanti a finestre: si tiene l'ultima meta', si riportano i suoi tempi a zero
+// e si continua. Lo stile resta legato alla descrizione, la memoria e' di qualche secondo.
+static const int WINDOW = 2046;  // token MIDI in contesto (682 note)
+static const int KEEP = 1023;    // token tenuti quando la finestra scorre (341 note)
+
 static int generate(const Args& a) {
     llama_backend_init();
     llama_model_params mp = llama_model_default_params();
@@ -254,8 +264,8 @@ static int generate(const Args& a) {
     prompt.push_back(amt::LLAMA_VOCAB + amt::AUTOREGRESS);
 
     llama_context_params cp = llama_context_default_params();
-    cp.n_ctx = prompt.size() + a.max_tokens + 8;
-    cp.n_batch = std::max<int>(prompt.size(), 64);
+    cp.n_ctx = prompt.size() + WINDOW + 8;
+    cp.n_batch = prompt.size() + WINDOW + 8;
     int th = a.threads > 0 ? a.threads : std::max(1u, std::thread::hardware_concurrency() / 2);
     cp.n_threads = th;
     cp.n_threads_batch = th;
@@ -263,56 +273,89 @@ static int generate(const Args& a) {
     if (!ctx) { std::fprintf(stderr, "contesto non creato\n"); return 1; }
     llama_batch_ext* batch = llama_batch_ext_init(ctx);
 
+    // carica prompt + contesto MIDI (tempi locali) e prepara i logit del prossimo token
+    auto load = [&](const std::vector<int>& local, llama_pos* pos) {
+        std::vector<llama_token> all(prompt);
+        for (int t : local) all.push_back(amt::LLAMA_VOCAB + t);
+        llama_memory_clear(llama_get_memory(ctx), true);
+        batch_set(batch, all.data(), all.size(), 0);
+        *pos = all.size();
+        return llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch) == 0;
+    };
+
+    const int target = (int)std::lround(a.seconds * amt::TIME_RESOLUTION);
     unsigned seed = a.seed_set ? a.seed : (unsigned)std::random_device{}();
     int rc = 1;
     for (int v = 1; v <= a.n; v++) {
         for (int attempt = 1; attempt <= 3; attempt++) {
             std::mt19937 rng(seed);
-            llama_memory_clear(llama_get_memory(ctx), true);
-            batch_set(batch, prompt.data(), prompt.size(), 0);
-            if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) {
-                std::fprintf(stderr, "errore nel prompt\n"); return 1;
-            }
-            std::printf("Variante %d (seed %u): genero", v, seed);
+            std::vector<int> local;            // token MIDI in contesto, tempi locali
+            std::vector<amt::Note> notes;      // note con tempi assoluti
+            std::vector<int> abs_times;
+            int offset = 0, last_time = 0, ev_time = 0, ev_dur = 0, slides = 0;
+            llama_pos pos = 0;
+            if (!load(local, &pos)) { std::fprintf(stderr, "errore nel prompt\n"); return 1; }
+            std::printf("Variante %d (seed %u): genero %.0f secondi ", v, seed, a.seconds);
             std::fflush(stdout);
             auto t0 = std::chrono::steady_clock::now();
-            std::vector<int> out;
-            int last_time = 0;
-            llama_pos pos = prompt.size();
-            for (int i = 0; i < a.max_tokens; i++) {
+            int generated = 0, next_dot = 0;
+            bool fine = false, failed = false;
+            while (!fine && generated < a.max_tokens) {
                 const float* lg = llama_get_logits_ith(ctx, -1);
-                int slot = i % 3, tok;
+                int slot = local.size() % 3, tok;
                 if (slot == 0) {
                     int hi = std::min(amt::MAX_TIME, last_time + 10 * amt::TIME_RESOLUTION + 1);
                     tok = sample_range(lg, last_time, hi, a.temp, a.top_p, rng);
                     last_time = tok;
+                    if (offset + tok >= target) { fine = true; break; }
+                    ev_time = tok;
                 } else if (slot == 1) {
                     tok = sample_range(lg, amt::DUR_OFFSET, amt::NOTE_OFFSET, a.temp, a.top_p, rng);
+                    ev_dur = tok - amt::DUR_OFFSET;
                 } else {
                     tok = sample_range(lg, amt::NOTE_OFFSET, amt::REST, a.temp, a.top_p, rng);
+                    int note = tok - amt::NOTE_OFFSET;
+                    notes.push_back({offset + ev_time, ev_dur, note % amt::MAX_PITCH, note / amt::MAX_PITCH, 72});
+                    abs_times.push_back(offset + ev_time);
                 }
-                out.push_back(tok);
-                if (slot == 2 && last_time >= amt::MAX_TIME - 1) break;  // 100 secondi raggiunti
+                local.push_back(tok);
+                generated++;
+                int pct = std::min(100, (offset + last_time) * 100 / std::max(1, target));
+                while (pct >= next_dot) { std::printf("."); std::fflush(stdout); next_dot += 10; }
+
+                // finestra piena o tempo locale vicino al limite dei 100 secondi: scorre
+                if (slot == 2 && ((int)local.size() >= WINDOW || last_time >= amt::MAX_TIME - 500)) {
+                    std::vector<int> keep(local.end() - std::min<size_t>(KEEP, local.size()), local.end());
+                    int base = keep[0];
+                    for (size_t i = 0; i < keep.size(); i += 3) keep[i] -= base;
+                    offset += base;
+                    last_time -= base;
+                    local.swap(keep);
+                    slides++;
+                    if (!load(local, &pos)) { failed = true; break; }
+                    continue;
+                }
                 llama_token lt = amt::LLAMA_VOCAB + tok;
                 batch_set(batch, &lt, 1, pos++);
-                if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) {
-                    std::fprintf(stderr, "\nerrore durante la generazione\n"); return 1;
-                }
-                if (i % 150 == 149) { std::printf("."); std::fflush(stdout); }
+                if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) { failed = true; break; }
             }
+            if (failed) { std::fprintf(stderr, "\nerrore durante la generazione\n"); return 1; }
             double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            std::printf(" %zu token in %.0f s (%.1f token/s)\n", out.size(), secs, out.size() / secs);
-            if (amt::too_many_notes(out)) {
-                std::printf("  troppe note nello stesso istante, riprovo con un altro seed\n");
+            std::printf(" %d token in %.0f s (%.1f token/s)\n", generated, secs, generated / secs);
+
+            std::vector<int> check;
+            for (int t : abs_times) check.insert(check.end(), {t, 0, 0});
+            if (notes.empty() || amt::too_many_notes(check)) {
+                std::printf("  generazione non valida, riprovo con un altro seed\n");
                 seed++;
                 continue;
             }
-            char info[256];
+            char info[320];
             std::snprintf(info, sizeof info,
                           "Variante: %d  Seed: %u  Temperatura: %.2f  Top-p: %.2f\n"
-                          "Generazione: %zu token in %.0f s su CPU (%d thread)\n",
-                          v, seed, a.temp, a.top_p, out.size(), secs, th);
-            rc = export_all(out, fs::path(a.out) / ("variante-" + std::to_string(v)), a, info);
+                          "Generazione: %d token in %.0f s su CPU (%d thread), finestre: %d\n",
+                          v, seed, a.temp, a.top_p, generated, secs, th, slides + 1);
+            rc = export_all(notes, fs::path(a.out) / ("variante-" + std::to_string(v)), a, info);
             break;
         }
         seed++;
@@ -332,7 +375,7 @@ int main(int argc, char** argv) {
         std::vector<int> t;
         int x;
         while (f >> x) t.push_back(x);
-        return export_all(t, fs::path(a.out), a, "Origine: token da " + a.tokens_in + "\n");
+        return export_all(amt::decode(t), fs::path(a.out), a, "Origine: token da " + a.tokens_in + "\n");
     }
 #ifdef HUMANS_NO_LLAMA
     std::fprintf(stderr, "compilato senza llama.cpp: si puo' usare solo --tokens-in\n");
