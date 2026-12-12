@@ -1,0 +1,53 @@
+HUMANS MULTITRACCIA - brano da descrizione, gia' diviso in tracce
+Mac Intel, macOS 12 Monterey o successivo. Built with Llama.
+
+COME SI USA
+1. Doppio clic sul .tar.gz scaricato: si crea la cartella Humans-Multitraccia-mac-intel.
+2. Clic DESTRO su AVVIA-MULTITRACCIA.command, poi "Apri", poi ancora "Apri".
+3. La prima volta scarica il modello MIDI-LLM (1,8 GB sul MacBook Pro, 1,1 GB sul Mac mini).
+4. Scegli uno stile dalla lista o scrivi la descrizione in inglese, poi Invio.
+5. Alla fine si apre la cartella del brano, con due varianti.
+
+COSA TROVI IN OGNI VARIANTE
+  tutto.mid          tutte le tracce, una per strumento, con tempo gia' impostato
+  gruppi/            01-batteria, 02-basso, 03-chitarre, 04-tastiere, 05-synth,
+                     06-archi, 07-fiati, 08-voci, 09-altro (solo quelli presenti)
+  strumenti/         un file per ogni strumento General MIDI usato
+  melodia-voce.mid   la linea piu' cantabile, monofonica, in estensione vocale
+  audio/             gli stessi gruppi in WAV 24 bit 44,1 kHz e mix.wav
+  info.txt           strumenti, numero di note, BPM, durata
+
+Le tracce nascono separate, quindi non c'e' nessun rientro tra uno strumento e l'altro.
+Gli stem WAV sono suonati con il SoundFont GeneralUser GS e servono per l'ascolto:
+il suono vero lo danno i tuoi synth.
+
+IN ABLETON LIVE
+- Trascina i file di gruppi/ o strumenti/ su tracce MIDI e scegli i tuoi strumenti
+  (SetteRitmi sulla batteria, acido o Giovane6 sul basso, IlProfeta, ICX7 e cosi' via).
+- Il BPM scritto nel file e' stimato dalle note e il primo battito e' allineato alla griglia.
+  Se il brano esce con un tempo doppio o dimezzato, cambia solo il BPM del progetto.
+- MIDI-LLM non genera la dinamica: tutte le note hanno velocity 72.
+
+LA VOCE
+Il MIDI non canta. melodia-voce.mid si importa in OpenUtau (pacchetto Humans
+OpenUtau-Humans-mac-intel.dmg): File > Importa tracce, poi scegli un cantante
+DiffSinger e scrivi il testo sulle note.
+
+LIMITI DA SAPERE
+- Durata: 60 secondi di partenza (HUMANS_SECONDI per cambiarla). Il modello vede
+  circa 680 note alla volta e va avanti a finestre: lo stile resta quello della
+  descrizione, ma non ricorda la struttura del brano oltre qualche secondo.
+  Strofa e ritornello si costruiscono in Ableton con le parti migliori.
+- Descrizioni in inglese. Nominare strumenti, tonalita', tempo e accordi aiuta.
+- Gira sul processore: sul MacBook Pro i9 qualche minuto per variante (da misurare).
+
+DA TERMINALE
+  bin/humans-midi --help
+Variabili per lo script: HUMANS_PROMPT, HUMANS_VARIANTI (2), HUMANS_SECONDI (60).
+
+LICENZE
+- humans-midi: codice MBStudio91, usa llama.cpp (MIT) e TinySoundFont (MIT).
+- Modello MIDI-LLM (Shih-Lun Wu, Yoon Kim, Cheng-Zhi Anna Huang), basato su
+  Llama 3.2: vedi NOTICE-Llama.txt. Il modello non e' nel pacchetto, si scarica da
+  huggingface.co/mradermacher/MIDI-LLM_Llama-3.2-1B-GGUF.
+- SoundFont GeneralUser GS di S. Christian Collins: LICENSE-GeneralUser-GS.txt.
