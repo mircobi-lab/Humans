@@ -39,7 +39,7 @@ struct Args {
     int n = 1, max_tokens = 30000, threads = 0;
     double seconds = 60;
     unsigned seed = 0;
-    bool seed_set = false, solo_als = false;
+    bool seed_set = false, solo_als = false, free_instr = false;
     std::string eventi_in;
     float temp = 1.0f, top_p = 0.98f;
     double bpm = 0;  // 0 = automatico
@@ -62,7 +62,8 @@ static void usage() {
         "                         con i clip del brano nelle tracce BATTERIA, BASSO, ecc.\n"
         "  --tokens-in FILE       converte token gia' generati, senza modello\n"
         "  --eventi-in FILE       riparte da eventi.txt di un brano gia' generato\n"
-        "  --solo-als             con --eventi-in: crea solo il progetto Ableton");
+        "  --solo-als             con --eventi-in: crea solo il progetto Ableton\n"
+        "  --strumenti-liberi     dopo la prima finestra il modello puo' aggiungere strumenti nuovi");
 }
 
 static bool parse(int argc, char** argv, Args& a) {
@@ -84,6 +85,7 @@ static bool parse(int argc, char** argv, Args& a) {
         else if (k == "--als-template") a.als_template = val();
         else if (k == "--eventi-in") a.eventi_in = val();
         else if (k == "--solo-als") a.solo_als = true;
+        else if (k == "--strumenti-liberi") a.free_instr = true;
         else if (k == "--n") a.n = std::max(1, std::atoi(val().c_str()));
         else if (k == "--max-tokens") a.max_tokens = std::max(30, std::atoi(val().c_str()));
         else if (k == "--seconds") a.seconds = std::clamp(std::stod(val()), 2.0, 600.0);
@@ -230,17 +232,19 @@ static int export_all(const std::vector<amt::Note>& notes, const fs::path& dir, 
 
 // Campiona solo tra i token ammessi in quella posizione della terna (tempo, durata, nota),
 // con il tempo che non torna mai indietro: la sequenza e' sempre ben formata.
-static int sample_range(const float* logits, int lo, int hi, float temp, float top_p, std::mt19937& rng) {
+static int sample_ranges(const float* logits, const std::vector<std::pair<int, int>>& ranges,
+                         float temp, float top_p, std::mt19937& rng) {
     std::vector<std::pair<float, int>> c;
-    c.reserve(hi - lo);
     float mx = -1e30f;
-    for (int i = lo; i < hi; i++) mx = std::max(mx, logits[amt::LLAMA_VOCAB + i]);
+    for (auto [lo, hi] : ranges)
+        for (int i = lo; i < hi; i++) mx = std::max(mx, logits[amt::LLAMA_VOCAB + i]);
     double sum = 0;
-    for (int i = lo; i < hi; i++) {
-        float p = std::exp((logits[amt::LLAMA_VOCAB + i] - mx) / std::max(temp, 1e-3f));
-        c.push_back({p, i});
-        sum += p;
-    }
+    for (auto [lo, hi] : ranges)
+        for (int i = lo; i < hi; i++) {
+            float p = std::exp((logits[amt::LLAMA_VOCAB + i] - mx) / std::max(temp, 1e-3f));
+            c.push_back({p, i});
+            sum += p;
+        }
     std::sort(c.begin(), c.end(), [](auto& x, auto& y) { return x.first > y.first; });
     double acc = 0;
     size_t k = 0;
@@ -258,6 +262,10 @@ static int sample_range(const float* logits, int lo, int hi, float temp, float t
         if (r <= 0) return c[i].second;
     }
     return c[k - 1].second;
+}
+
+static int sample_range(const float* logits, int lo, int hi, float temp, float top_p, std::mt19937& rng) {
+    return sample_ranges(logits, {{lo, hi}}, temp, top_p, rng);
 }
 
 static void batch_set(llama_batch_ext* b, const llama_token* t, int n, llama_pos p0) {
@@ -326,6 +334,10 @@ static int generate(const Args& a) {
             std::vector<amt::Note> notes;      // note con tempi assoluti
             std::vector<int> abs_times;
             int offset = 0, last_time = 0, ev_time = 0, ev_dur = 0, slides = 0;
+            // Dopo la prima finestra l'orchestra resta quella: senza questo vincolo, finestra dopo
+            // finestra il modello aggiunge strumenti mai chiesti (prova del 12/12: 21 strumenti su 5).
+            std::vector<std::pair<int, int>> locked;
+            std::string locked_names;
             llama_pos pos = 0;
             if (!load(local, &pos)) { std::fprintf(stderr, "errore nel prompt\n"); return 1; }
             std::printf("Variante %d (seed %u): genero %.0f secondi ", v, seed, a.seconds);
@@ -345,6 +357,11 @@ static int generate(const Args& a) {
                 } else if (slot == 1) {
                     tok = sample_range(lg, amt::DUR_OFFSET, amt::NOTE_OFFSET, a.temp, a.top_p, rng);
                     ev_dur = tok - amt::DUR_OFFSET;
+                } else if (!locked.empty()) {
+                    tok = sample_ranges(lg, locked, a.temp, a.top_p, rng);
+                    int note = tok - amt::NOTE_OFFSET;
+                    notes.push_back({offset + ev_time, ev_dur, note % amt::MAX_PITCH, note / amt::MAX_PITCH, 72});
+                    abs_times.push_back(offset + ev_time);
                 } else {
                     tok = sample_range(lg, amt::NOTE_OFFSET, amt::REST, a.temp, a.top_p, rng);
                     int note = tok - amt::NOTE_OFFSET;
@@ -365,6 +382,19 @@ static int generate(const Args& a) {
                     last_time -= base;
                     local.swap(keep);
                     slides++;
+                    if (slides == 1 && !a.free_instr) {
+                        std::map<int, int> count;
+                        for (auto& n : notes) count[n.instr]++;
+                        int total = (int)notes.size();
+                        for (auto [instr, c] : count)
+                            if (c >= 8 && c * 50 >= total) {  // almeno 8 note e il 2% del totale
+                                int lo = amt::NOTE_OFFSET + instr * amt::MAX_PITCH;
+                                locked.push_back({lo, lo + amt::MAX_PITCH});
+                                locked_names += (locked_names.empty() ? "" : ", ") + gm::name(instr);
+                            }
+                        if (locked.empty())
+                            locked.push_back({amt::NOTE_OFFSET, amt::REST});
+                    }
                     if (!load(local, &pos)) { failed = true; break; }
                     continue;
                 }
@@ -388,7 +418,10 @@ static int generate(const Args& a) {
                           "Variante: %d  Seed: %u  Temperatura: %.2f  Top-p: %.2f\n"
                           "Generazione: %d token in %.0f s su CPU (%d thread), finestre: %d\n",
                           v, seed, a.temp, a.top_p, generated, secs, th, slides + 1);
-            rc = export_all(notes, fs::path(a.out) / ("variante-" + std::to_string(v)), a, info);
+            std::string extra = info;
+            if (!locked_names.empty())
+                extra += "Strumenti fissati dopo la prima finestra: " + locked_names + "\n";
+            rc = export_all(notes, fs::path(a.out) / ("variante-" + std::to_string(v)), a, extra);
             break;
         }
         seed++;

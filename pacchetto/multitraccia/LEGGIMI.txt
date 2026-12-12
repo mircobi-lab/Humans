@@ -43,6 +43,8 @@ LIMITI DA SAPERE
   circa 680 note alla volta e va avanti a finestre: lo stile resta quello della
   descrizione, ma non ricorda la struttura del brano oltre qualche secondo.
   Strofa e ritornello si costruiscono in Ableton con le parti migliori.
+- Dopo la prima finestra gli strumenti restano quelli usati fin li': il modello non
+  aggiunge piu' sax o chitarre mai chiesti. Per lasciarlo libero: --strumenti-liberi.
 - Descrizioni in inglese. Nominare strumenti, tonalita', tempo e accordi aiuta.
 - Gira sul processore: sul MacBook Pro i9 qualche minuto per variante (da misurare).
 
