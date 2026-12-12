@@ -18,6 +18,7 @@ La cartella `multitraccia/` contiene `humans-midi`, che genera un brano da una d
 - La generazione è vincolata: a ogni passo il programma ammette solo token di tempo, durata o nota nell'ordine giusto, con il tempo che non torna indietro. Così ogni uscita è un MIDI valido.
 - La conversione dei token segue `anticipation.convert.events_to_midi`; il test in `test/` e un confronto con lo script Python originale danno le stesse note.
 - `melodia-voce.mid` si canta con OpenUtau + DiffSinger, l'altra metà di Humans.
+- Con un template salvato da Live (tracce BATTERIA, BASSO, ... con i VST già caricati) scrive anche il progetto `.als`: copia il template, mette un clip per gruppo nella traccia giusta e imposta il tempo. I dispositivi non vengono mai scritti dal programma, perché il blocco di un plugin scritto a mano rende il set illeggibile; restano quelli salvati da Live.
 - Gli stem WAV sono resi con TinySoundFont e il SoundFont GeneralUser GS, tutti con lo stesso guadagno: sommati ridanno il mix.
 
 Il workflow `.github/workflows/multitraccia.yml` compila per Mac Intel, prova lo script sul runner con il modello vero e pubblica la release **multitraccia-mac-intel**. Built with Llama: vedi `pacchetto/multitraccia/NOTICE-Llama.txt`.

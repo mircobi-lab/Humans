@@ -34,6 +34,7 @@ jobs:
           cmake -S multitraccia -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j
           ./build/test-decodifica
+          ./build/test-als
 
   mac-intel:
     name: humans-midi - macOS x86_64
@@ -68,8 +69,9 @@ jobs:
             -DBUILD_SHARED_LIBS=OFF \
             -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON \
             -DGGML_METAL=OFF -DGGML_BLAS=ON
-          cmake --build build --config Release -j "$(sysctl -n hw.ncpu)" --target humans-midi test-decodifica
+          cmake --build build --config Release -j "$(sysctl -n hw.ncpu)" --target humans-midi test-decodifica test-als
           ./build/test-decodifica
+          ./build/test-als
 
       - name: Controlla il programma
         run: |
@@ -87,7 +89,7 @@ jobs:
           mkdir -p "$P/bin" "$P/models" "$P/risultati" "$P/soundfont"
           cp build/humans-midi "$P/bin/"
           codesign --force -s - "$P/bin/humans-midi"
-          cp pacchetto/multitraccia/* "$P/"
+          cp -R pacchetto/multitraccia/. "$P/"
           cp generaluser/GeneralUser-GS.sf2 "$P/soundfont/"
           cp generaluser/documentation/LICENSE.txt "$P/LICENSE-GeneralUser-GS.txt"
           cp llama.cpp/LICENSE "$P/LICENSE-llama.cpp.txt"

@@ -85,13 +85,22 @@ VARIANTI="${HUMANS_VARIANTI:-2}"
 SECONDI="${HUMANS_SECONDI:-60}"
 log ""; log "Descrizione: $PROMPT"; log "Varianti: $VARIANTI  Durata: $SECONDI secondi"
 
-# 5. Generazione
+# 5. Progetto Ableton, se c'e' il template con le tue tracce e i tuoi VST
+TPL="$DIR/template-ableton/Humans-Template.als"
+ALS_ARGS=()
+if [ -f "$TPL" ]; then
+  ALS_ARGS=(--als-template "$TPL"); log "Progetto Ableton: si', dal tuo template"
+else
+  log "Progetto Ableton: no, manca template-ableton/Humans-Template.als (istruzioni nella cartella)"
+fi
+
+# 6. Generazione
 OUT="$DIR/risultati/$(date '+%Y-%m-%d_%H%M%S')"
 mkdir -p "$OUT"
 echo "$PROMPT" > "$OUT/descrizione.txt"
 s=$(date +%s)
 "$DIR/bin/humans-midi" --model "$DIR/models/$MOD" --prompt "$PROMPT" --out "$OUT" \
-  --sf2 "$DIR/soundfont/GeneralUser-GS.sf2" --n "$VARIANTI" --seconds "$SECONDI" 2>&1 | tee "$OUT/generazione.log"
+  --sf2 "$DIR/soundfont/GeneralUser-GS.sf2" --n "$VARIANTI" --seconds "$SECONDI" "${ALS_ARGS[@]}" 2>&1 | tee "$OUT/generazione.log"
 if [ "${PIPESTATUS[0]}" != 0 ]; then
   log "PROBLEMA nella generazione. Ultime righe:"; tail -n 15 "$OUT/generazione.log" | tee -a "$R"; fine 1
 fi
@@ -100,5 +109,5 @@ for v in "$OUT"/variante-*; do
   [ -f "$v/info.txt" ] && { log ""; log "--- $(basename "$v")"; sed -n '2,40p' "$v/info.txt" | tee -a "$R" >/dev/null; }
 done
 ls "$OUT"/variante-*/tutto.mid >/dev/null 2>&1 || { log "PROBLEMA: nessun brano scritto."; fine 1; }
-log ""; log "FATTO. In ogni variante: tutto.mid, gruppi/, strumenti/, melodia-voce.mid, audio/."
+log ""; log "FATTO. In ogni variante: tutto.mid, gruppi/, strumenti/, melodia-voce.mid, audio/ e, con il template, il progetto Ableton."
 fine 0

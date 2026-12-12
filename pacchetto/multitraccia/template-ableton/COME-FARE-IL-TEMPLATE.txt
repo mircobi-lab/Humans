@@ -1,0 +1,48 @@
+IL TEMPLATE ABLETON DI HUMANS (si fa una volta sola, 5 minuti)
+
+Perche' serve
+Il blocco di un VST dentro un progetto Ableton contiene lo stato interno del plugin.
+Scritto da un programma invece che da Live, rende il progetto illeggibile.
+Quindi i tuoi strumenti li salva Live, una volta, e Humans riusa quel file per ogni brano:
+mette i clip nelle tracce giuste e imposta il BPM. Suoni, preset, effetti, mandate
+e volumi restano quelli che hai scelto tu.
+
+Come si fa
+1. Apri Ableton Live 11 e crea un set nuovo.
+2. Crea una traccia MIDI per ogni gruppo e chiamala esattamente cosi':
+     BATTERIA
+     BASSO
+     CHITARRE
+     TASTIERE
+     SYNTH
+     ARCHI
+     FIATI
+     VOCI
+     ALTRO
+     MELODIA VOCE
+   Vanno bene anche numeri davanti (01 BATTERIA) o i nomi inglesi (DRUMS, BASS,
+   GUITAR, KEYS, STRINGS, BRASS, CHOIR, OTHER). Le tracce che non ti servono puoi non crearle:
+   quel gruppo resta solo nei file MIDI.
+3. Su ogni traccia carica il tuo strumento con il preset che vuoi. Un'idea di partenza:
+     BATTERIA       SetteRitmi
+     BASSO          acido oppure Giovane6
+     CHITARRE       Campione con un SoundFont di chitarra
+     TASTIERE       Campione (pianoforte) oppure ICX7 (piano elettrico)
+     SYNTH          IlProfeta, MuMU, NOVANTUNO
+     ARCHI          JediOtto
+     FIATI          ICX7 oppure OTTO
+     VOCI           JediOtto (pad di coro)
+     MELODIA VOCE   un synth qualsiasi per ascoltarla, poi la canti con OpenUtau
+4. Consigliato: su una delle tracce MIDI disegna un clip corto nell'Arrangement con una nota.
+   Humans lo usa come modello, cosi' i clip hanno la forma esatta della tua versione di Live,
+   e poi lo sostituisce con il brano.
+5. Imposta il tempo e salva il set con il nome Humans-Template.als dentro questa cartella:
+     Humans-Multitraccia-mac-intel/template-ableton/Humans-Template.als
+
+Da quel momento
+- AVVIA-MULTITRACCIA.command crea in ogni variante anche il file "Humans ... .als".
+- Per i brani generati prima del template: doppio clic su CREA-PROGETTO-ABLETON.command.
+- Aprendo il progetto, Live potrebbe chiederti di salvarlo in un'altra posizione: va bene.
+
+Se Live dice che il progetto e' danneggiato, mandami il messaggio esatto insieme al
+template: il programma va adattato alla tua versione di Live.

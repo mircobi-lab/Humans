@@ -21,7 +21,12 @@ Le tracce nascono separate, quindi non c'e' nessun rientro tra uno strumento e l
 Gli stem WAV sono suonati con il SoundFont GeneralUser GS e servono per l'ascolto:
 il suono vero lo danno i tuoi synth.
 
-IN ABLETON LIVE
+PROGETTO ABLETON CON I TUOI VST
+Con il template in template-ableton/ (istruzioni in COME-FARE-IL-TEMPLATE.txt) ogni variante
+ha anche "Humans ... .als": le tue tracce con i tuoi VST, i clip del brano gia' al loro posto
+e il BPM impostato. Per i brani generati prima del template: CREA-PROGETTO-ABLETON.command.
+
+IN ABLETON LIVE (SENZA TEMPLATE)
 - Trascina i file di gruppi/ o strumenti/ su tracce MIDI e scegli i tuoi strumenti
   (SetteRitmi sulla batteria, acido o Giovane6 sul basso, IlProfeta, ICX7 e cosi' via).
 - Il BPM scritto nel file e' stimato dalle note e il primo battito e' allineato alla griglia.

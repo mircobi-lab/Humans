@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "als.hpp"
 #include "amt.hpp"
 #include "export.hpp"
 #include "gm.hpp"
@@ -33,12 +34,13 @@
 namespace fs = std::filesystem;
 
 struct Args {
-    std::string model, prompt, out = "risultati-multitraccia", sf2, tokens_in;
+    std::string model, prompt, out = "risultati-multitraccia", sf2, tokens_in, als_template;
     std::string system = "You are a world-class composer. Please compose some music according to the following description: ";
     int n = 1, max_tokens = 30000, threads = 0;
     double seconds = 60;
     unsigned seed = 0;
-    bool seed_set = false;
+    bool seed_set = false, solo_als = false;
+    std::string eventi_in;
     float temp = 1.0f, top_p = 0.98f;
     double bpm = 0;  // 0 = automatico
 };
@@ -56,7 +58,11 @@ static void usage() {
         "  --max-tokens N         tetto di sicurezza ai token, 3 per nota (30000)\n"
         "  --seed N  --temp T  --top-p P  --threads N\n"
         "  --bpm N                tempo fisso; senza, viene stimato dalle note\n"
-        "  --tokens-in FILE       converte token gia' generati, senza modello");
+        "  --als-template F.als   set di Ableton con le tue tracce e i tuoi VST: ne fa una copia\n"
+        "                         con i clip del brano nelle tracce BATTERIA, BASSO, ecc.\n"
+        "  --tokens-in FILE       converte token gia' generati, senza modello\n"
+        "  --eventi-in FILE       riparte da eventi.txt di un brano gia' generato\n"
+        "  --solo-als             con --eventi-in: crea solo il progetto Ableton");
 }
 
 static bool parse(int argc, char** argv, Args& a) {
@@ -75,6 +81,9 @@ static bool parse(int argc, char** argv, Args& a) {
         }
         else if (k == "--out") a.out = val();
         else if (k == "--sf2") a.sf2 = val();
+        else if (k == "--als-template") a.als_template = val();
+        else if (k == "--eventi-in") a.eventi_in = val();
+        else if (k == "--solo-als") a.solo_als = true;
         else if (k == "--n") a.n = std::max(1, std::atoi(val().c_str()));
         else if (k == "--max-tokens") a.max_tokens = std::max(30, std::atoi(val().c_str()));
         else if (k == "--seconds") a.seconds = std::clamp(std::stod(val()), 2.0, 600.0);
@@ -88,7 +97,7 @@ static bool parse(int argc, char** argv, Args& a) {
         else if (k == "-h" || k == "--help") { usage(); std::exit(0); }
         else { std::fprintf(stderr, "opzione sconosciuta: %s\n", k.c_str()); usage(); return false; }
     }
-    if (a.tokens_in.empty() && (a.model.empty() || a.prompt.empty())) { usage(); return false; }
+    if (a.tokens_in.empty() && a.eventi_in.empty() && (a.model.empty() || a.prompt.empty())) { usage(); return false; }
     return true;
 }
 
@@ -104,9 +113,10 @@ static std::string safe(std::string s) {
 
 static int export_all(const std::vector<amt::Note>& notes, const fs::path& dir, const Args& a,
                       const std::string& extra_info) {
+    const bool files = !a.solo_als;
     fs::create_directories(dir / "gruppi");
     fs::create_directories(dir / "strumenti");
-    {
+    if (files) {
         // eventi generati in chiaro: tempo e durata in centesimi di secondo
         std::ofstream t(dir / "eventi.txt");
         t << "# inizio durata strumento altezza\n";
@@ -122,7 +132,7 @@ static int export_all(const std::vector<amt::Note>& notes, const fs::path& dir, 
         g = exportmt::estimate_grid(notes);
     }
 
-    exportmt::write_midi((dir / "tutto.mid").string(), notes, g, "HUMANS MULTITRACCIA");
+    if (files) exportmt::write_midi((dir / "tutto.mid").string(), notes, g, "HUMANS MULTITRACCIA");
 
     std::map<int, std::vector<amt::Note>> by_group, by_instr;
     for (auto& n : notes) {
@@ -133,27 +143,49 @@ static int export_all(const std::vector<amt::Note>& notes, const fs::path& dir, 
     fs::path audio = dir / "audio";
     for (auto& [gr, v] : by_group) {
         std::string base = two(gr) + "-" + gm::group_file(gr);
-        exportmt::write_midi((dir / "gruppi" / (base + ".mid")).string(), v, g, base);
+        if (files) exportmt::write_midi((dir / "gruppi" / (base + ".mid")).string(), v, g, base);
         stems.push_back({(audio / (base + ".wav")).string(), v});
     }
     for (auto& [instr, v] : by_instr) {
         std::string base = two(gm::group_of(instr)) + "-" + safe(gm::name(instr));
-        exportmt::write_midi((dir / "strumenti" / (base + ".mid")).string(), v, g, gm::name(instr));
+        if (files) exportmt::write_midi((dir / "strumenti" / (base + ".mid")).string(), v, g, gm::name(instr));
     }
     std::string lead_src;
     auto lead = exportmt::lead_line(notes, &lead_src);
     if (!lead.empty()) {
-        exportmt::write_midi((dir / "melodia-voce.mid").string(), lead, g, "MELODIA VOCE", 52);
+        if (files) exportmt::write_midi((dir / "melodia-voce.mid").string(), lead, g, "MELODIA VOCE", 52);
         stems.push_back({(audio / "melodia-voce.wav").string(), lead});
     }
 
     std::string render_msg = "no (SoundFont non indicato)";
-    if (!a.sf2.empty()) {
+    if (!a.sf2.empty() && files) {
         fs::create_directories(audio);
         std::string err;
         // il mix contiene solo le note generate: la melodia per la voce e' una copia a parte
         render_msg = exportmt::render_wavs(a.sf2, notes, stems, (audio / "mix.wav").string(),
                                            g.shift, &err) ? "si'" : ("errore: " + err);
+    }
+
+    std::string als_msg;
+    if (!a.als_template.empty()) {
+        std::vector<als::Part> parts;
+        for (auto& [gr, v] : by_group) {
+            std::string key = gm::group_file(gr);
+            for (char& c : key) c = (char)std::toupper((unsigned char)c);
+            parts.push_back({key, v});
+        }
+        if (!lead.empty()) parts.push_back({"MELODIA VOCE", lead});
+        std::string name = "Humans " + dir.parent_path().filename().string() + " " + dir.filename().string() + ".als";
+        auto r = als::build(a.als_template, (dir / name).string(), g.bpm, g.shift, parts, "HUMANS");
+        als_msg = r.ok ? r.message : "Progetto Ableton non creato: " + r.message + "\n";
+        if (!r.ok) std::fprintf(stderr, "  %s", als_msg.c_str());
+    }
+
+    if (!files) {
+        std::ofstream info(dir / "info.txt", std::ios::app);
+        info << "\n" << als_msg;
+        std::printf("%s", als_msg.c_str());
+        return als_msg.rfind("Progetto Ableton: ", 0) == 0 ? 0 : 1;
     }
 
     int end = 0;
@@ -186,6 +218,7 @@ static int export_all(const std::vector<amt::Note>& notes, const fs::path& dir, 
          << (lead.empty() ? "nessuno strumento adatto" : "da " + lead_src + ", portata in estensione vocale")
          << "\n";
     info << "Stem WAV: " << render_msg << "\n";
+    if (!als_msg.empty()) info << "\n" << als_msg;
     std::printf("  %zu note, %d strumenti, %.1f s, %.2f BPM -> %s\n", notes.size(),
                 (int)by_instr.size(), end / 100.0, g.bpm, dir.string().c_str());
     return 0;
@@ -370,6 +403,19 @@ static int generate(const Args& a) {
 int main(int argc, char** argv) {
     Args a;
     if (!parse(argc, argv, a)) return 2;
+    if (!a.eventi_in.empty()) {
+        std::ifstream f(a.eventi_in);
+        if (!f) { std::fprintf(stderr, "non trovo %s\n", a.eventi_in.c_str()); return 1; }
+        std::vector<amt::Note> notes;
+        std::string line;
+        while (std::getline(f, line)) {
+            if (line.empty() || line[0] == '#') continue;
+            std::istringstream is(line);
+            amt::Note n{0, 0, 0, 0, 72};
+            if (is >> n.start >> n.dur >> n.instr >> n.pitch) notes.push_back(n);
+        }
+        return export_all(notes, fs::path(a.out), a, "Origine: " + a.eventi_in + "\n");
+    }
     if (!a.tokens_in.empty()) {
         std::ifstream f(a.tokens_in);
         std::vector<int> t;
