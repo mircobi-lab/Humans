@@ -1,0 +1,12 @@
+Built with Llama
+
+Humans MULTITRACCIA usa il modello MIDI-LLM (huggingface.co/slseanwu/MIDI-LLM_Llama-3.2-1B),
+derivato da Llama 3.2 1B di Meta, nella conversione GGUF pubblicata da mradermacher.
+
+Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.
+
+Testo della licenza: https://github.com/meta-llama/llama-models/blob/main/models/llama3_2/LICENSE
+Regole d'uso: https://www.llama.com/llama3_2/use-policy
+
+Riferimento: Shih-Lun Wu, Yoon Kim, Cheng-Zhi Anna Huang, "MIDI-LLM: Adapting Large Language
+Models for Text-to-MIDI Music Generation", arXiv:2511.03942. Codice: github.com/slSeanWU/MIDI-LLM

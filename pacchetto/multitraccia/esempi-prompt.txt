@@ -1,0 +1,8 @@
+# Descrizioni pronte, una per riga. Il modello capisce l'inglese.
+# Funzionano meglio se nominano strumenti, tonalita', tempo e accordi.
+An energetic Italo disco track with drums, slap bass, electric piano, sawtooth synth lead and string ensemble. Set in A minor with a 4/4 time signature and a tempo of 122 bpm. The chord progression is Am, F, G, Em.
+A smooth jazz fusion piece with drums, fretless bass, electric piano, clean electric guitar and alto sax. Written in D dorian, 4/4 time, moderate tempo. The chord progression is Dm7, G7, Cmaj7, Am7.
+A slow dub reggae groove with drums, finger bass, rock organ, muted guitar and brass section. In G minor with a 4/4 time signature and a tempo of 75 bpm.
+A slow emotional pop ballad with acoustic grand piano, steel guitar, string ensemble, fretless bass and drums, with a choir melody. In C major, 4/4 time. The chord progression is C, G, Am, F.
+A melodic rock song with drums, pick bass, overdriven guitar, distortion guitar and rock organ. In E minor with a 4/4 time signature and a fast tempo.
+A dark electronic dance track with drums, synth bass, sawtooth lead, warm pad and electric piano. In F minor, 4/4 time, tempo of 124 bpm.

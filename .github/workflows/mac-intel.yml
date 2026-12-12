@@ -7,6 +7,11 @@ name: Mac Intel - build e prova
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'multitraccia/**'
+      - 'pacchetto/multitraccia/**'
+      - 'pacchetto/NOTE-RELEASE-multitraccia.md'
+      - '.github/workflows/multitraccia.yml'
   workflow_dispatch:
 
 permissions:

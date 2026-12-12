@@ -1,0 +1,150 @@
+# Humans MULTITRACCIA - brano da testo gia' diviso in tracce (MIDI-LLM + llama.cpp)
+# Compila humans-midi per Mac Intel, lo prova sul runner con il modello vero
+# e pubblica il pacchetto nella release "multitraccia-mac-intel".
+name: Multitraccia - Mac Intel
+
+on:
+  push:
+    branches: [main, multitraccia]
+    paths:
+      - 'multitraccia/**'
+      - 'pacchetto/multitraccia/**'
+      - '.github/workflows/multitraccia.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # llama.cpp v1.1.1
+  LLAMA_REPO: ggml-org/llama.cpp
+  LLAMA_SHA: 1579b02545274244eb159d204218d8dfab37baf0
+  SF2_REPO: mrbumpy409/GeneralUser-GS
+  SF2_SHA: 684543d5e5efaef08d02be50dcda8d552478fa60
+  MODELLO_PROVA: https://huggingface.co/mradermacher/MIDI-LLM_Llama-3.2-1B-GGUF/resolve/main/MIDI-LLM_Llama-3.2-1B.Q4_K_M.gguf
+
+jobs:
+  test-linux:
+    name: Test conversione (senza modello)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compila e prova
+        run: |
+          cmake -S multitraccia -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+          ./build/test-decodifica
+
+  mac-intel:
+    name: humans-midi - macOS x86_64
+    needs: test-linux
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scarica llama.cpp
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LLAMA_REPO }}
+          ref: ${{ env.LLAMA_SHA }}
+          path: llama.cpp
+
+      - name: Scarica il SoundFont GeneralUser GS
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SF2_REPO }}
+          ref: ${{ env.SF2_SHA }}
+          path: generaluser
+
+      - name: Compila (CPU AVX2 + Accelerate, statico, macOS 12)
+        run: |
+          # GGML_NATIVE=OFF: niente AVX-512 del runner, l'i9 del 2019 ha AVX2.
+          # Metal spento: sulle Radeon degli Intel Mac per un modello da 1B non conviene.
+          cmake -S multitraccia -B build -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_DIR="$PWD/llama.cpp" \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON \
+            -DGGML_METAL=OFF -DGGML_BLAS=ON
+          cmake --build build --config Release -j "$(sysctl -n hw.ncpu)" --target humans-midi test-decodifica
+          ./build/test-decodifica
+
+      - name: Controlla il programma
+        run: |
+          f=build/humans-midi
+          file "$f"; otool -L "$f"
+          if otool -L "$f" | tail -n +2 | grep -vE '^\s*(/usr/lib/|/System/Library/)'; then
+            echo "::error::humans-midi dipende da librerie non di sistema"; exit 1
+          fi
+          v=$(otool -l "$f" | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')
+          echo "minos $v"; [ "$v" = "12.0" ] || { echo "::error::richiede macOS $v"; exit 1; }
+
+      - name: Prepara pacchetto
+        run: |
+          P=dist/Humans-Multitraccia-mac-intel
+          mkdir -p "$P/bin" "$P/models" "$P/risultati" "$P/soundfont"
+          cp build/humans-midi "$P/bin/"
+          codesign --force -s - "$P/bin/humans-midi"
+          cp pacchetto/multitraccia/* "$P/"
+          cp generaluser/GeneralUser-GS.sf2 "$P/soundfont/"
+          cp generaluser/documentation/LICENSE.txt "$P/LICENSE-GeneralUser-GS.txt"
+          cp llama.cpp/LICENSE "$P/LICENSE-llama.cpp.txt"
+          cp multitraccia/third_party/LICENSE-TinySoundFont.txt "$P/"
+          chmod +x "$P"/*.command "$P"/bin/*
+          cd dist && tar -czf ../Humans-Multitraccia-mac-intel.tar.gz Humans-Multitraccia-mac-intel
+
+      - name: Prova lo script dell'utente sul runner (modello leggero, brano corto)
+        continue-on-error: true
+        shell: bash
+        run: |
+          rm -rf /tmp/utente && mkdir -p /tmp/utente
+          tar -xzf Humans-Multitraccia-mac-intel.tar.gz -C /tmp/utente
+          U=/tmp/utente/Humans-Multitraccia-mac-intel
+          # il runner ha 4 core: lo script sceglie da solo il modello Q4_K_M
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" "$U/bin/humans-midi" || true
+          HUMANS_VARIANTI=1 HUMANS_TOKENS=900 "$U/AVVIA-MULTITRACCIA.command" < /dev/null || true
+          mkdir -p ci-out
+          cp "$U/risultati/rapporto.txt" ci-out/ 2>/dev/null || true
+          v=$(ls -d "$U"/risultati/*/variante-1 2>/dev/null | head -1)
+          if [ -n "$v" ]; then
+            cp "$v/audio/mix.wav" ci-out/prova-runner-mix.wav 2>/dev/null || true
+            (cd "$v" && zip -qr "$GITHUB_WORKSPACE/ci-out/prova-runner-tracce.zip" .)
+          fi
+          t=$(sed 's/%/%25/g' ci-out/rapporto.txt | awk '{printf "%s%%0A", $0}')
+          if [ -n "$v" ] && [ -f "$v/tutto.mid" ]; then echo "::notice title=Rapporto runner::$t"; else echo "::error title=Rapporto runner::$t"; exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Humans-Multitraccia-mac-intel
+          path: Humans-Multitraccia-mac-intel.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prova-runner-multitraccia
+          path: ci-out/
+
+  pubblica:
+    name: Pubblica i file da scaricare
+    needs: mac-intel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Release "multitraccia-mac-intel"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          find out -type f
+          gh release delete multitraccia-mac-intel --yes --cleanup-tag || true
+          gh release create multitraccia-mac-intel --prerelease --target "$GITHUB_SHA" \
+            --title "Humans Multitraccia Mac Intel - $(date +%Y-%m-%d)" \
+            --notes-file pacchetto/NOTE-RELEASE-multitraccia.md \
+            out/Humans-Multitraccia-mac-intel/Humans-Multitraccia-mac-intel.tar.gz
+          for f in out/prova-runner-multitraccia/*; do
+            [ -f "$f" ] && gh release upload multitraccia-mac-intel "$f" --clobber
+          done
+          true
